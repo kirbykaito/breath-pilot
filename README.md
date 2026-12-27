@@ -16,7 +16,7 @@ Built for the DEV.to Presage SmartSpectra SDK Challenge (Round Two).
 
 ![Breath Pilot running live — balloon, target zone, breathing waveform, and HUD with breathing rate and pulse](screenshot.png)
 
-**▶ [Watch the 55-second demo video (demo.mp4)](https://github.com/kirbykaito/breath-pilot/blob/main/demo.mp4)** — the full pipeline running live: a recorded face video is measured by the SDK on the server, and the balloon follows the player's real breathing. Measured on the recording: pulse 79.5 bpm (confidence 99, stable), breathing rate 7.0/min (stable), over 935 metrics events.
+**▶ [Watch the 58-second demo video (demo.mp4)](https://github.com/kirbykaito/breath-pilot/blob/main/demo.mp4)** — the full pipeline running live: a recorded face video is measured by the SDK on the server, and the balloon follows the player's real breathing. Measured on the recording: pulse 79.5 bpm (confidence 99, stable), breathing rate 7.0/min (confidence 52.6, stable), over 935 metrics events.
 
 ## How it responds to human signals
 
