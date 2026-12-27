@@ -127,7 +127,10 @@ function normalizedTrace() {
 }
 
 function startRound() {
-  try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    if (AC.state === 'suspended') AC.resume();
+  } catch (e) {}
   playing = true; roundLeft = ROUND; score = 0; zoneTime = 0; breathCount = 0;
   streak = 0; mult = 1; comboBank = 0; graceLeft = 0; zoneSecondAcc = 0;
   floaters = []; star = null; starTimer = 8; finalShown = false; greyT = 0;
