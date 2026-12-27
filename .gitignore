@@ -1,1 +1,10 @@
-bm9kZV9tb2R1bGVzLwouZW52CioubG9nCgojIFJlY29yZGVkIGZhY2UgdmlkZW9zIGFyZSBwZXJzb25hbCBkYXRhIC0gbmV2ZXIgY29tbWl0IHRoZW0uCiMgKE1lYXN1cmVtZW50IGNsaXBzIHN0YXkgbG9jYWw7IG9ubHkgdGhlIHByb2Nlc3NlZCBkZW1vIGNhcHR1cmUgaXMgcHVibGlzaGVkLikKdGVzdC1hc3NldHMvCioubW92CioubXA0CiFkZW1vLm1wNAo=
+node_modules/
+.env
+*.log
+
+# Recorded face videos are personal data - never commit them.
+# (Measurement clips stay local; only the processed demo capture is published.)
+test-assets/
+*.mov
+*.mp4
+!demo.mp4
