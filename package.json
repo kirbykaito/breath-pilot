@@ -1,0 +1,18 @@
+{
+  "dependencies": {
+    "@smartspectra/node-sdk": "^3.5.0",
+    "ws": "^8.23.4"
+  },
+  "description": "Breath Pilot — a browser game steered by your breathing, measured contactlessly from a face video with the Presage SmartSpectra SDK (DEV.to Presage Challenge, Round Two).",
+  "engines": {
+    "node": ">=18"
+  },
+  "name": "breath-pilot",
+  "private": true,
+  "scripts": {
+    "measure": "node measure-min.js",
+    "start": "node server.js"
+  },
+  "type": "module",
+  "version": "1.0.0"
+}
