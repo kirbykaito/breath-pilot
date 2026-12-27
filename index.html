@@ -66,6 +66,7 @@ let balloonY = H / 2, normShown = 0.5, prevNorm = 0.5, phase = '';
 
 // --- game state ---
 let playing = false, roundLeft = 0, score = 0, zoneTime = 0, breathCount = 0;
+let clockStarted = false, waitT = 0;
 let zoneY = H / 2, zoneTarget = H / 2, zoneH = 76, zoneTimer = 0, inZone = false;
 let wasBelow = true, lastTs = performance.now();
 let floaters = [];              // {x, y, t, text, color}
@@ -118,12 +119,16 @@ function connect() {
 connect();
 
 function normalizedTrace() {
-  if (!traceHist.length) return null;
-  let mn = Infinity, mx = -Infinity;
-  for (const s of traceHist) { if (s.v < mn) mn = s.v; if (s.v > mx) mx = s.v; }
+  if (traceHist.length < 2) return null;
+  // 5–95 percentile range instead of raw min/max: one deep sigh should not
+  // squash the next 20 seconds of normal breathing, and a tiny sample window
+  // at round start should not amplify noise across the whole screen.
+  const vals = traceHist.map(s => s.v).sort((a, b) => a - b);
+  const lo = vals[Math.floor(0.05 * (vals.length - 1))];
+  const hi = vals[Math.floor(0.95 * (vals.length - 1))];
   const cur = traceHist[traceHist.length - 1].v;
-  if (mx - mn < 1e-9) return 0.5;
-  return Math.min(1, Math.max(0, (cur - mn) / (mx - mn)));
+  if (hi - lo < 1e-9) return 0.5;
+  return Math.min(1, Math.max(0, (cur - lo) / (hi - lo)));
 }
 
 function startRound() {
@@ -132,22 +137,24 @@ function startRound() {
     if (AC.state === 'suspended') AC.resume();
   } catch (e) {}
   playing = true; roundLeft = ROUND; score = 0; zoneTime = 0; breathCount = 0;
+  clockStarted = false; waitT = 0;
   streak = 0; mult = 1; comboBank = 0; graceLeft = 0; zoneSecondAcc = 0;
   floaters = []; star = null; starTimer = 8; finalShown = false; greyT = 0;
   zoneY = H / 2; zoneTarget = H / 2; zoneH = 76; zoneTimer = 0;
   els.start.disabled = true; els.start.textContent = 'Playing…';
-  els.status.textContent = 'Playing — keep the balloon in the zone.';
+  els.status.textContent = 'Breathe normally — the clock starts on your first full breath.';
   els.clock.classList.remove('final');
 }
 
 function endRound() {
   playing = false;
-  if (comboBank > 0) { score += Math.round(comboBank); comboBank = 0; }
+  const finalBank = Math.round(comboBank);
+  if (finalBank > 0) { score += finalBank; comboBank = 0; addFloater(W / 2 + 60, balloonY - 34, `BANKED +${finalBank}`, '#ffd75e'); sndBank(); }
   if (score > best) { best = Math.floor(score); try { localStorage.setItem('breathpilot_best', best); } catch (e) {} els.best.textContent = best; }
   els.start.disabled = false; els.start.textContent = 'Start round';
   const pct = Math.round(100 * zoneTime / ROUND);
   const title = pct >= 70 ? 'Sky Master' : pct >= 50 ? 'Smooth Pilot' : pct >= 30 ? 'Steady Breather' : 'Warming Up';
-  els.status.textContent = `Round over — Score ${Math.floor(score)}, ${breathCount} breaths, ${pct}% in zone. Title: ${title}! Best: ${best}`;
+  els.status.textContent = `Round over — Score ${Math.floor(score)}${finalBank > 0 ? ` (incl. final bank +${finalBank})` : ''}, ${breathCount} breaths, ${pct}% in zone. Title: ${title}! Best: ${best}`;
 }
 els.start.onclick = startRound;
 
@@ -161,15 +168,20 @@ function frame(now) {
     if (n < 0.35) wasBelow = true;
     if (wasBelow && n > 0.65) {
       wasBelow = false;
-      popT = 0.3; ringT = 0; sndTick();
-      if (playing) breathCount++;
+      if (playing) { popT = 0.3; ringT = 0; sndTick(); breathCount++; }
     }
     balloonY = 40 + (1 - normShown) * (H - 80);
   }
   popT = Math.max(0, popT - dt); ringT = Math.min(1, ringT + dt * 2.2); greyT = Math.max(0, greyT - dt);
 
   if (playing) {
-    roundLeft -= dt;
+    // The clock only starts on the first full breath (or after 8 s), so the
+    // normalization warm-up does not eat into the round.
+    if (!clockStarted) {
+      waitT += dt;
+      if (breathCount > 0 || waitT >= 8) { clockStarted = true; els.status.textContent = 'Playing — keep the balloon in the zone.'; }
+    }
+    if (clockStarted) roundLeft -= dt;
     if (roundLeft <= 0) { roundLeft = 0; endRound(); }
     if (roundLeft <= 30 && !finalShown) { finalShown = true; addFloater(W / 2, 60, 'Final stretch!', '#ff7b72'); els.clock.classList.add('final'); }
     zoneTimer -= dt;
@@ -187,7 +199,7 @@ function frame(now) {
       if (newMult > mult) {
         mult = newMult;
         if (comboBank > 0) { const b = Math.round(comboBank); score += b; comboBank = 0; addFloater(W / 2 + 60, balloonY - 34, `BANKED +${b}`, '#ffd75e'); sndBank(); }
-        addFloater(W / 2 + 60, balloonY - 12, `×${mult}`, '#ffd75e');
+        addFloater(W / 2 + 60, balloonY + 30, `×${mult}`, '#ffd75e');
       }
       zoneSecondAcc += dt;
       if (zoneSecondAcc >= 1) { zoneSecondAcc -= 1; addFloater(W / 2 + 56, balloonY - 20, '+10', '#bfe3ff'); }
@@ -248,8 +260,10 @@ function draw(t) {
   ctx.font = '13px system-ui'; ctx.textAlign = 'left'; ctx.fillStyle = '#9fb6d8';
   if (phase) ctx.fillText(phase, W / 2 + 34, balloonY + 4);
   if (comboBank >= 1) {
+    // While the grace timer runs down, the displayed bank drains with it.
+    const bankShown = graceLeft > 0 ? Math.round(comboBank * (graceLeft / 2.5)) : Math.round(comboBank);
     ctx.font = 'bold 15px system-ui'; ctx.fillStyle = graceLeft > 0 ? '#ff7b72' : '#ffd75e';
-    ctx.fillText(`COMBO +${Math.round(comboBank)}`, W / 2 + 34, balloonY - 16);
+    ctx.fillText(`COMBO +${bankShown}`, W / 2 + 34, balloonY - 16);
   }
   for (const f of floaters) {
     ctx.save(); ctx.globalAlpha = 1 - f.t; ctx.font = 'bold 16px system-ui'; ctx.textAlign = 'left';
@@ -280,7 +294,7 @@ function draw(t) {
   els.clock.textContent = playing ? Math.ceil(roundLeft) + 's' : '90s';
   els.mult.textContent = '×' + mult;
   els.streakFill.style.width = (mult >= 4 ? 100 : ((streak % 5) / 5) * 100) + '%';
-  els.bank.textContent = comboBank >= 1 ? `Combo bank +${Math.round(comboBank)}${graceLeft > 0 ? ` — get back in ${graceLeft.toFixed(1)}s or lose it!` : ''}` : '';
+  els.bank.textContent = comboBank >= 1 ? `Combo bank +${graceLeft > 0 ? Math.round(comboBank * (graceLeft / 2.5)) : Math.round(comboBank)}${graceLeft > 0 ? ` — get back in ${graceLeft.toFixed(1)}s or lose it!` : ''}` : '';
   els.bank.classList.toggle('draining', graceLeft > 0);
 }
 requestAnimationFrame(frame);

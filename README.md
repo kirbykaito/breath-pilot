@@ -14,6 +14,8 @@ Built for the DEV.to Presage SmartSpectra SDK Challenge (Round Two).
 
 ## Demo
 
+![Breath Pilot in action — the balloon rides the breathing trace inside the target zone while the HUD updates live](demo.gif)
+
 ![Breath Pilot running live — balloon, target zone, breathing waveform, and HUD with breathing rate and pulse](screenshot.png)
 
 **▶ [Watch the 58-second demo video (demo.mp4)](https://github.com/kirbykaito/breath-pilot/blob/main/demo.mp4)** — the full pipeline running live: a recorded face video is measured by the SDK on the server, and the balloon follows the player's real breathing. Measured on the recording: pulse 79.5 bpm (confidence 99, stable), breathing rate 7.0/min (confidence 52.6, stable), over 935 metrics events.
@@ -82,7 +84,7 @@ Configuration (environment variables or `.env`):
 | `VIDEO_PATH` | `test-assets/face.mp4` | Face video used as the SDK input |
 | `INPUT` | `file` | `file` for a recording, `camera` for a live camera |
 | `VIDEO_DELAY_MS` | `33` | Interframe delay for file playback (≈ real time at 30 fps) |
-| `LOOP_VIDEO` | — | `1` restarts file playback when it ends (demo mode) |
+| `LOOP_VIDEO` | on | File input loops by default so a ~60 s clip covers the full 90 s round; set to `0` to play the file only once (looping consumes measurement credits while it runs) |
 | `PORT` | `8730` | HTTP port |
 
 ## Project layout

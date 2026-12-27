@@ -15,7 +15,8 @@
 //   VIDEO_PATH   — face video file for useFile() (default test-assets/face.mp4)
 //   INPUT        — 'file' (default) or 'camera'
 //   VIDEO_DELAY_MS — interframe delay for file playback (default 33 ≈ real time)
-//   LOOP_VIDEO   — '1' to restart file playback when it ends (default off)
+//   LOOP_VIDEO   — set to '0' to play a file input only once; file input
+//                  loops by default so a ~60 s clip covers the full round
 //   PORT         — HTTP port (default 8730)
 //
 // Privacy: the face video never leaves this machine except for the SDK's own
@@ -47,7 +48,7 @@ const API_KEY = process.env.SMARTSPECTRA_API_KEY ?? process.env.PRESAGE_API_KEY;
 const INPUT = (process.env.INPUT ?? 'file').toLowerCase();
 const VIDEO_PATH = process.env.VIDEO_PATH ?? join(APP_ROOT, 'test-assets', 'face.mp4');
 const VIDEO_DELAY_MS = Number(process.env.VIDEO_DELAY_MS ?? 33);
-const LOOP_VIDEO = process.env.LOOP_VIDEO === '1';
+const LOOP_VIDEO = process.env.LOOP_VIDEO !== '0';
 
 // --- HTTP static file serving ----------------------------------------------
 const MIME = {
@@ -172,8 +173,10 @@ async function main() {
     return;
   }
 
-  // File input plays the recording once per session; LOOP_VIDEO=1 restarts it
-  // with a fresh SDK instance so a demo can run continuously.
+  // File input loops by default (LOOP_VIDEO=0 plays it once): a typical
+  // ~60-second clip is shorter than the 90-second round, and a frozen balloon
+  // for the final stretch is worse than a repeated clip. Note that looping
+  // consumes measurement credits continuously while it runs.
   do {
     setStatus('starting', INPUT === 'camera' ? 'Starting camera session…' : 'Starting measurement session…');
     const err = await runMeasurementSession();
