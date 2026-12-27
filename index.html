@@ -1,194 +1,285 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Breath Pilot — a breathing game powered by Presage SmartSpectra</title>
 <style>
-  body { font-family: system-ui, sans-serif; margin: 1.5rem; color: #123; }
-  h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
-  #status { color: #555; margin: .25rem 0 1rem; }
-  #hud { display: flex; gap: 1.5rem; flex-wrap: wrap; margin: .5rem 0; font-size: 1.05rem; }
-  #hud b { font-variant-numeric: tabular-nums; }
-  canvas { border: 1px solid #888; background: #dceefb; max-width: 100%; display: block; }
-  button { font-size: 1rem; padding: .4rem 1rem; margin: .5rem 0; }
-  .note { color: #555; font-size: .9rem; max-width: 46rem; }
+  body { font-family: system-ui, sans-serif; background: #0b1526; color: #e8eef7; margin: 0; padding: 16px; }
+  .wrap { max-width: 880px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  #status { color: #9fb6d8; font-size: 13px; min-height: 18px; }
+  canvas { background: linear-gradient(#10233f, #0b1526); border: 1px solid #2a3d5c; border-radius: 8px; width: 100%; height: auto; display: block; }
+  .hud { display: flex; gap: 18px; flex-wrap: wrap; margin: 10px 0; font-size: 15px; }
+  .hud b { font-size: 20px; }
+  .streakbar { width: 110px; height: 8px; background: #22354f; border-radius: 4px; display: inline-block; vertical-align: middle; overflow: hidden; }
+  .streakbar > div { height: 100%; background: #ffd75e; width: 0%; }
+  .bank { color: #ffd75e; font-weight: 600; }
+  .bank.draining { color: #ff7b72; animation: blink 0.4s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0.35; } }
+  button { font-size: 16px; padding: 8px 18px; border-radius: 6px; border: 0; background: #2f7de1; color: #fff; cursor: pointer; }
+  button:disabled { background: #44506a; cursor: default; }
+  .note { color: #9fb6d8; font-size: 13px; line-height: 1.5; }
+  #clock.final { color: #ff7b72; }
 </style>
 </head>
 <body>
-<h1>🎈 Breath Pilot</h1>
-<p id="status">Connecting to server…</p>
-<div id="hud">
-  <span>Score <b id="score">0</b></span>
-  <span>Time in zone <b id="zoneTime">0.0</b>s</span>
-  <span>Breaths <b id="breaths">0</b></span>
-  <span>Breathing rate <b id="brate">–</b> /min</span>
-  <span>Pulse <b id="pulse">–</b> bpm</span>
-  <span>Round <b id="clock">90</b>s</span>
+<div class="wrap">
+  <h1>🎈 Breath Pilot</h1>
+  <div id="status">Connecting…</div>
+  <canvas id="cv" width="840" height="420"></canvas>
+  <div class="hud">
+    <span>Score <b id="score">0</b></span>
+    <span>Time in zone <b id="zoneTime">0.0s</b></span>
+    <span>Breaths <b id="breaths">0</b></span>
+    <span>Breathing rate <b id="breathRate">–</b> /min</span>
+    <span>Pulse <b id="pulse">–</b> bpm</span>
+    <span>Round <b id="clock">90s</b></span>
+  </div>
+  <div class="hud" style="margin-top:-4px">
+    <span>Streak <b id="mult">×1</b> <span class="streakbar"><div id="streakFill"></div></span></span>
+    <span class="bank" id="bank"></span>
+    <span style="color:#9fb6d8">Best: <span id="best">0</span></span>
+  </div>
+  <button id="startBtn">Start round</button>
+  <p class="note">How to play: breathe. The balloon follows your breathing trace, measured contactlessly
+  from a face video by the Presage SmartSpectra SDK. Keep the balloon inside the drifting zone to score —
+  staying in builds a streak multiplier, and the multiplier bonus piles up in a combo bank that pays out
+  each time the multiplier rises. Drift out and the bank drains: get back within 2.5s or lose it.
+  A star sometimes appears away from the zone — grab it for +150, if you dare leave the streak.</p>
 </div>
-<button id="startBtn">Start round</button>
-<canvas id="game" width="800" height="450"></canvas>
-<p class="note">
-  How to play: breathe. The balloon follows your breathing, measured contactlessly
-  from a face video (or camera) by the Presage SmartSpectra SDK on the server.
-  Inhale to rise, exhale to sink — keep the balloon inside the moving green zone
-  to score. One round is 90 seconds. This is a game, not a medical device:
-  it makes no diagnostic claims.
-</p>
 <script>
-  const statusEl = document.getElementById('status');
-  const el = (id) => document.getElementById(id);
-  const canvas = el('game');
-  const ctx = canvas.getContext('2d');
-  const W = canvas.width, H = canvas.height;
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+const W = cv.width, H = cv.height;
+const $ = id => document.getElementById(id);
+const els = { status: $('status'), score: $('score'), zoneTime: $('zoneTime'), breaths: $('breaths'),
+  breathRate: $('breathRate'), pulse: $('pulse'), clock: $('clock'), start: $('startBtn'),
+  mult: $('mult'), streakFill: $('streakFill'), bank: $('bank'), best: $('best') };
 
-  // --- live signal state (fed by WebSocket) ---
-  let breathSignal = null;          // latest raw trace sample
-  let breathingRate = null, pulseRate = null;
-  const traceWindow = [];           // {t, v} for the waveform strip + normalization
-  const TRACE_KEEP_MS = 20000;
+let best = 0; try { best = +localStorage.getItem('breathpilot_best') || 0; } catch (e) {}
+els.best.textContent = best;
 
-  // --- game state ---
-  let balloonY = H * 0.6;           // current (smoothed) balloon center Y
-  let norm = 0.5;                   // normalized breath level 0..1
-  let score = 0, zoneTime = 0, breaths = 0;
-  let roundLeft = 90, running = false, roundOver = false;
-  let lastPeakPhase = 'low';        // for breath counting
-  let zoneCenter = H * 0.45;
-  let zoneTarget = H * 0.45;
-  let zoneTimer = 0;
-  const ZONE_H = 76;
+// --- live signal state ---
+let latestTrace = null, breathRate = null, pulseRate = null, measuring = false;
+const traceHist = [];           // last ~20 s of trace samples for normalization
+let balloonY = H / 2, normShown = 0.5, prevNorm = 0.5, phase = '';
 
+// --- game state ---
+let playing = false, roundLeft = 0, score = 0, zoneTime = 0, breathCount = 0;
+let zoneY = H / 2, zoneTarget = H / 2, zoneH = 76, zoneTimer = 0, inZone = false;
+let wasBelow = true, lastTs = performance.now();
+let floaters = [];              // {x, y, t, text, color}
+let streak = 0, mult = 1, comboBank = 0, graceLeft = 0, zoneSecondAcc = 0;
+let popT = 0, ringT = 1, greyT = 0, finalShown = false;
+let star = null, starTimer = 8; // star: {y, left}
+const ROUND = 90, ZONE_MIN = 60, ZONE_MAX = H - 60;
+
+// --- tiny audio (created on Start click; all guarded) ---
+let AC = null;
+function beep(freq, dur, type, gain, when = 0) {
+  if (!AC) return;
+  try {
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(gain, AC.currentTime + when);
+    g.gain.exponentialRampToValueAtTime(0.0001, AC.currentTime + when + dur);
+    o.connect(g).connect(AC.destination);
+    o.start(AC.currentTime + when); o.stop(AC.currentTime + when + dur + 0.02);
+  } catch (e) {}
+}
+const sndTick = () => beep(620, 0.07, 'sine', 0.05);
+const sndBank = () => { beep(660, 0.09, 'sine', 0.07); beep(990, 0.12, 'sine', 0.07, 0.07); };
+const sndStar = () => { beep(880, 0.1, 'triangle', 0.09); beep(1318, 0.16, 'triangle', 0.09, 0.08); };
+const sndLost = () => beep(220, 0.25, 'sawtooth', 0.05);
+
+function addFloater(x, y, text, color = '#e8eef7') { floaters.push({ x, y, t: 0, text, color }); }
+
+function connect() {
   const ws = new WebSocket(`ws://${location.host}/ws`);
-  ws.addEventListener('message', (event) => {
-    let msg;
-    try { msg = JSON.parse(event.data); } catch { return; }
-    if (msg.type === 'status') {
-      statusEl.textContent = `Server: ${msg.message}`;
-    } else if (msg.type === 'metrics') {
-      if (msg.breathSignal !== null && msg.breathSignal !== undefined) {
-        breathSignal = msg.breathSignal;
-        if (autostart && !autoStarted) { autoStarted = true; startRound(); }
-        const now = performance.now();
-        traceWindow.push({ t: now, v: breathSignal });
-        while (traceWindow.length && now - traceWindow[0].t > TRACE_KEEP_MS) traceWindow.shift();
+  ws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === 'status') {
+      els.status.textContent = 'Server: ' + m.message;
+      measuring = /streaming/i.test(m.message);
+      if (measuring && new URLSearchParams(location.search).has('autostart') && !playing) startRound();
+    } else if (m.type === 'metrics') {
+      if (m.breathingRate) breathRate = Math.round(m.breathingRate.value * 10) / 10;
+      if (m.pulseRate) pulseRate = Math.round(m.pulseRate.value);
+      if (typeof m.breathSignal === 'number') {
+        latestTrace = m.breathSignal;
+        traceHist.push({ v: m.breathSignal, t: performance.now() });
+        const cutoff = performance.now() - 20000;
+        while (traceHist.length && traceHist[0].t < cutoff) traceHist.shift();
       }
-      if (msg.breathingRate) { breathingRate = msg.breathingRate; el('brate').textContent = breathingRate.value.toFixed(1); }
-      if (msg.pulseRate) { pulseRate = msg.pulseRate; el('pulse').textContent = Math.round(pulseRate.value); }
     }
-  });
-  ws.addEventListener('error', () => { statusEl.textContent = 'WebSocket error.'; });
+  };
+  ws.onclose = () => { els.status.textContent = 'Disconnected — retrying…'; setTimeout(connect, 2000); };
+}
+connect();
 
-  function startRound() {
-    score = 0; zoneTime = 0; breaths = 0; roundLeft = 90; roundOver = false; running = true;
-    zoneCenter = zoneTarget = H * 0.45; zoneTimer = 0;
+function normalizedTrace() {
+  if (!traceHist.length) return null;
+  let mn = Infinity, mx = -Infinity;
+  for (const s of traceHist) { if (s.v < mn) mn = s.v; if (s.v > mx) mx = s.v; }
+  const cur = traceHist[traceHist.length - 1].v;
+  if (mx - mn < 1e-9) return 0.5;
+  return Math.min(1, Math.max(0, (cur - mn) / (mx - mn)));
+}
+
+function startRound() {
+  try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+  playing = true; roundLeft = ROUND; score = 0; zoneTime = 0; breathCount = 0;
+  streak = 0; mult = 1; comboBank = 0; graceLeft = 0; zoneSecondAcc = 0;
+  floaters = []; star = null; starTimer = 8; finalShown = false; greyT = 0;
+  zoneY = H / 2; zoneTarget = H / 2; zoneH = 76; zoneTimer = 0;
+  els.start.disabled = true; els.start.textContent = 'Playing…';
+  els.clock.classList.remove('final');
+}
+
+function endRound() {
+  playing = false;
+  if (comboBank > 0) { score += Math.round(comboBank); comboBank = 0; }
+  if (score > best) { best = Math.floor(score); try { localStorage.setItem('breathpilot_best', best); } catch (e) {} els.best.textContent = best; }
+  els.start.disabled = false; els.start.textContent = 'Start round';
+  const pct = Math.round(100 * zoneTime / ROUND);
+  const title = pct >= 70 ? 'Sky Master' : pct >= 50 ? 'Smooth Pilot' : pct >= 30 ? 'Steady Breather' : 'Warming Up';
+  els.status.textContent = `Round over — Score ${Math.floor(score)}, ${breathCount} breaths, ${pct}% in zone. Title: ${title}! Best: ${best}`;
+}
+els.start.onclick = startRound;
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - lastTs) / 1000); lastTs = now;
+  const n = normalizedTrace();
+  if (n !== null) {
+    normShown += (n - normShown) * 0.35;
+    if (n > prevNorm + 0.004) phase = '▲ inhale'; else if (n < prevNorm - 0.004) phase = '▼ exhale';
+    prevNorm = n;
+    if (n < 0.35) wasBelow = true;
+    if (wasBelow && n > 0.65) {
+      wasBelow = false;
+      popT = 0.3; ringT = 0; sndTick();
+      if (playing) breathCount++;
+    }
+    balloonY = 40 + (1 - normShown) * (H - 80);
   }
-  el('startBtn').addEventListener('click', startRound);
+  popT = Math.max(0, popT - dt); ringT = Math.min(1, ringT + dt * 2.2); greyT = Math.max(0, greyT - dt);
 
-  // Demo support: ?autostart=1 starts a round automatically as soon as the
-  // first live breath signal arrives (used for the recorded demo).
-  const autostart = new URLSearchParams(location.search).get('autostart') === '1';
-  let autoStarted = false;
-
-  let lastFrame = performance.now();
-  function frame(now) {
-    const dt = Math.min(0.05, (now - lastFrame) / 1000);
-    lastFrame = now;
-
-    // Normalize the raw trace against the rolling window so any recording works.
-    if (traceWindow.length > 10) {
-      let min = Infinity, max = -Infinity;
-      for (const p of traceWindow) { if (p.v < min) min = p.v; if (p.v > max) max = p.v; }
-      if (max - min > 1e-6 && breathSignal !== null) {
-        norm = (breathSignal - min) / (max - min);
-        norm = Math.max(0, Math.min(1, norm));
+  if (playing) {
+    roundLeft -= dt;
+    if (roundLeft <= 0) { roundLeft = 0; endRound(); }
+    if (roundLeft <= 30 && !finalShown) { finalShown = true; addFloater(W / 2, 60, 'Final stretch!', '#ff7b72'); els.clock.classList.add('final'); }
+    zoneTimer -= dt;
+    if (zoneTimer <= 0) { zoneTimer = 7; zoneTarget = ZONE_MIN + Math.random() * (ZONE_MAX - ZONE_MIN); }
+    const speed = (roundLeft <= 30 ? 0.8 : 0.5);
+    zoneY += (zoneTarget - zoneY) * Math.min(1, dt * speed);
+    zoneH += ((roundLeft <= 30 ? 60 : 76) - zoneH) * Math.min(1, dt * 2);
+    inZone = Math.abs(balloonY - zoneY) < zoneH / 2;
+    if (inZone) {
+      graceLeft = 0;
+      streak += dt; zoneTime += dt;
+      const newMult = Math.min(4, 1 + Math.floor(streak / 5));
+      score += dt * 10;
+      comboBank += dt * 10 * (mult - 1);
+      if (newMult > mult) {
+        mult = newMult;
+        if (comboBank > 0) { const b = Math.round(comboBank); score += b; comboBank = 0; addFloater(W / 2 + 60, balloonY - 34, `BANKED +${b}`, '#ffd75e'); sndBank(); }
+        addFloater(W / 2 + 60, balloonY - 12, `×${mult}`, '#ffd75e');
       }
-      // Breath counting: a breath = rise through 0.65 after having been below 0.35.
-      if (lastPeakPhase === 'low' && norm > 0.65) { lastPeakPhase = 'high'; if (running && !roundOver) breaths += 1; }
-      if (lastPeakPhase === 'high' && norm < 0.35) lastPeakPhase = 'low';
+      zoneSecondAcc += dt;
+      if (zoneSecondAcc >= 1) { zoneSecondAcc -= 1; addFloater(W / 2 + 56, balloonY - 20, '+10', '#bfe3ff'); }
+    } else if (streak > 0 || comboBank > 0) {
+      if (graceLeft <= 0 && (streak >= 1 || comboBank >= 1)) graceLeft = 2.5;
+      if (graceLeft > 0) {
+        graceLeft -= dt;
+        if (graceLeft <= 0) {
+          if (comboBank >= 1) { addFloater(W / 2 + 60, balloonY - 20, `COMBO LOST -${Math.round(comboBank)}`, '#ff7b72'); sndLost(); }
+          streak = 0; mult = 1; comboBank = 0; greyT = 0.5;
+        }
+      }
     }
-
-    // Balloon eases toward the breath level (top of canvas = full inhale).
-    const targetY = 60 + (1 - norm) * (H - 160);
-    balloonY += (targetY - balloonY) * Math.min(1, dt * 6);
-
-    // Zone drifts: pick a new target every ~7 seconds, glide toward it.
-    zoneTimer += dt;
-    if (zoneTimer > 7) { zoneTimer = 0; zoneTarget = 90 + Math.random() * (H - 240); }
-    zoneCenter += (zoneTarget - zoneCenter) * Math.min(1, dt * 0.5);
-
-    if (running && !roundOver) {
-      roundLeft -= dt;
-      if (Math.abs(balloonY - zoneCenter) <= ZONE_H / 2) { zoneTime += dt; score += dt * 10; }
-      if (roundLeft <= 0) { roundLeft = 0; roundOver = true; running = false; }
-    }
-
-    draw();
-    el('score').textContent = Math.floor(score);
-    el('zoneTime').textContent = zoneTime.toFixed(1);
-    el('breaths').textContent = breaths;
-    el('clock').textContent = Math.ceil(roundLeft);
-    requestAnimationFrame(frame);
-  }
-
-  function draw() {
-    ctx.clearRect(0, 0, W, H);
-    // sky
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#bfe3ff'); g.addColorStop(1, '#eef9ff');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-
-    // target zone
-    ctx.fillStyle = 'rgba(46, 204, 113, 0.35)';
-    ctx.fillRect(0, zoneCenter - ZONE_H / 2, W, ZONE_H);
-    ctx.strokeStyle = 'rgba(39, 174, 96, 0.8)';
-    ctx.strokeRect(0.5, zoneCenter - ZONE_H / 2 + 0.5, W - 1, ZONE_H - 1);
-    ctx.fillStyle = '#1e7a46';
-    ctx.font = '14px system-ui';
-    ctx.fillText('TARGET ZONE', 10, zoneCenter - ZONE_H / 2 - 6);
-
-    // waveform strip (bottom)
-    if (traceWindow.length > 1) {
-      ctx.beginPath();
-      const stripTop = H - 46, stripH = 36;
-      const now = performance.now();
-      traceWindow.forEach((p, i) => {
-        const x = W - ((now - p.t) / TRACE_KEEP_MS) * W;
-        let min = Infinity, max = -Infinity;
-        for (const q of traceWindow) { if (q.v < min) min = q.v; if (q.v > max) max = q.v; }
-        const n = max - min > 1e-6 ? (p.v - min) / (max - min) : 0.5;
-        const y = stripTop + (1 - n) * stripH;
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      });
-      ctx.strokeStyle = '#2471a3'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.lineWidth = 1;
-    }
-
-    // balloon
-    const bx = 210;
-    ctx.beginPath();
-    ctx.ellipse(bx, balloonY - 14, 26, 32, 0, 0, Math.PI * 2);
-    ctx.fillStyle = '#e74c3c'; ctx.fill();
-    ctx.strokeStyle = '#922b21'; ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(bx - 10, balloonY + 14); ctx.lineTo(bx, balloonY + 30); ctx.lineTo(bx + 10, balloonY + 14);
-    ctx.strokeStyle = '#555'; ctx.stroke();
-    ctx.fillStyle = '#7b4b2a';
-    ctx.fillRect(bx - 9, balloonY + 30, 18, 10);
-
-    if (roundOver) {
-      ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = '#fff'; ctx.font = 'bold 28px system-ui'; ctx.textAlign = 'center';
-      ctx.fillText('Round complete!', W / 2, H / 2 - 30);
-      ctx.font = '20px system-ui';
-      ctx.fillText(`Score ${Math.floor(score)}  ·  Breaths ${breaths}  ·  Time in zone ${zoneTime.toFixed(1)}s`, W / 2, H / 2 + 6);
-      ctx.fillText('Press "Start round" to play again.', W / 2, H / 2 + 40);
-      ctx.textAlign = 'left';
-    } else if (!running) {
-      ctx.fillStyle = '#345'; ctx.font = '16px system-ui';
-      ctx.fillText('Waiting for live signals… press "Start round" when measurement is streaming.', 24, 30);
+    if (!star) { starTimer -= dt; if (starTimer <= 0) { let y; do { y = 50 + Math.random() * (H - 100); } while (Math.abs(y - zoneY) < 130); star = { y, left: 6 }; } }
+    else {
+      star.left -= dt;
+      if (Math.abs(balloonY - star.y) < 36) { score += 150; addFloater(W / 2, star.y - 24, '★ +150', '#ffe066'); sndStar(); star = null; starTimer = 15; }
+      else if (star.left <= 0) { star = null; starTimer = 15; }
     }
   }
+  for (const f of floaters) f.t += dt / 1.2;
+  floaters = floaters.filter(f => f.t < 1);
+  draw(now / 1000);
   requestAnimationFrame(frame);
+}
+
+function draw(t) {
+  ctx.clearRect(0, 0, W, H);
+  if (playing && Math.abs(zoneTarget - zoneY) > 4) {
+    ctx.save(); ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(140,180,240,0.55)'; ctx.lineWidth = 1.5;
+    ctx.strokeRect(70, zoneTarget - zoneH / 2, W - 140, zoneH); ctx.restore();
+  }
+  const alpha = inZone && playing ? 0.4 + 0.13 * Math.sin(t * 5) : 0.28;
+  ctx.fillStyle = inZone && playing ? `rgba(64,190,120,${alpha})` : 'rgba(64,140,190,0.28)';
+  ctx.fillRect(70, zoneY - zoneH / 2, W - 140, zoneH);
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.strokeRect(70, zoneY - zoneH / 2, W - 140, zoneH);
+  if (star) {
+    ctx.save();
+    ctx.font = '30px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffe066';
+    ctx.shadowColor = '#ffe066'; ctx.shadowBlur = 14;
+    ctx.fillText('★', W / 2, star.y + 10);
+    ctx.shadowBlur = 0; ctx.strokeStyle = 'rgba(255,224,102,0.8)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(W / 2, star.y, 24, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (star.left / 6)); ctx.stroke();
+    ctx.restore();
+  }
+  const pop = popT > 0 ? 1 + 0.12 * Math.sin((popT / 0.3) * Math.PI) : 1;
+  const grey = greyT > 0;
+  ctx.save();
+  if (inZone && playing) { ctx.shadowColor = '#7be2a8'; ctx.shadowBlur = 26; }
+  ctx.font = `${Math.round(44 * pop)}px system-ui`; ctx.textAlign = 'center';
+  if (grey) ctx.globalAlpha = 0.45;
+  ctx.fillText('🎈', W / 2, balloonY + 14);
+  ctx.restore();
+  if (ringT < 1) {
+    ctx.save(); ctx.strokeStyle = `rgba(160,210,255,${0.7 * (1 - ringT)})`; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(W / 2, balloonY, 20 + ringT * 26, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+  }
+  ctx.font = '13px system-ui'; ctx.textAlign = 'left'; ctx.fillStyle = '#9fb6d8';
+  if (phase) ctx.fillText(phase, W / 2 + 34, balloonY + 4);
+  if (comboBank >= 1) {
+    ctx.font = 'bold 15px system-ui'; ctx.fillStyle = graceLeft > 0 ? '#ff7b72' : '#ffd75e';
+    ctx.fillText(`COMBO +${Math.round(comboBank)}`, W / 2 + 34, balloonY - 16);
+  }
+  for (const f of floaters) {
+    ctx.save(); ctx.globalAlpha = 1 - f.t; ctx.font = 'bold 16px system-ui'; ctx.textAlign = 'left';
+    ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y - f.t * 34); ctx.restore();
+  }
+  if (playing && roundLeft <= 5.5 && roundLeft > 0) {
+    ctx.save(); ctx.font = 'bold 84px system-ui'; ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(255,123,114,0.9)'; ctx.fillText(Math.ceil(roundLeft), W / 2, 110); ctx.restore();
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.fillRect(0, H - 46, W, 46);
+  if (traceHist.length > 1) {
+    let mn = Infinity, mx = -Infinity;
+    for (const s of traceHist) { if (s.v < mn) mn = s.v; if (s.v > mx) mx = s.v; }
+    ctx.strokeStyle = '#7fc4ff'; ctx.lineWidth = 1.6; ctx.beginPath();
+    const span = 30000, nowMs = performance.now();
+    traceHist.forEach((s, i) => {
+      const x = W - (nowMs - s.t) / span * W;
+      const y = H - 6 - ((s.v - mn) / Math.max(1e-9, mx - mn)) * 34;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    });
+    ctx.stroke();
+  }
+  els.score.textContent = Math.floor(score);
+  els.zoneTime.textContent = zoneTime.toFixed(1) + 's';
+  els.breaths.textContent = breathCount;
+  els.breathRate.textContent = breathRate ?? '–';
+  els.pulse.textContent = pulseRate ?? '–';
+  els.clock.textContent = playing ? Math.ceil(roundLeft) + 's' : '90s';
+  els.mult.textContent = '×' + mult;
+  els.streakFill.style.width = (mult >= 4 ? 100 : ((streak % 5) / 5) * 100) + '%';
+  els.bank.textContent = comboBank >= 1 ? `Combo bank +${Math.round(comboBank)}${graceLeft > 0 ? ' — draining!' : ''}` : '';
+  els.bank.classList.toggle('draining', graceLeft > 0);
+}
+requestAnimationFrame(frame);
 </script>
 </body>
 </html>
