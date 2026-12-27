@@ -276,7 +276,7 @@ function draw(t) {
   els.clock.textContent = playing ? Math.ceil(roundLeft) + 's' : '90s';
   els.mult.textContent = '×' + mult;
   els.streakFill.style.width = (mult >= 4 ? 100 : ((streak % 5) / 5) * 100) + '%';
-  els.bank.textContent = comboBank >= 1 ? `Combo bank +${Math.round(comboBank)}${graceLeft > 0 ? ' — draining!' : ''}` : '';
+  els.bank.textContent = comboBank >= 1 ? `Combo bank +${Math.round(comboBank)}${graceLeft > 0 ? ` — get back in ${graceLeft.toFixed(1)}s or lose it!` : ''}` : '';
   els.bank.classList.toggle('draining', graceLeft > 0);
 }
 requestAnimationFrame(frame);
