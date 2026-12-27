@@ -3,7 +3,12 @@
 A small browser game you play **by breathing** — powered by the **Presage
 SmartSpectra SDK** (Node.js). Your breathing, measured contactlessly from a
 face video or a camera (no wearables), steers a balloon. Keep it inside the
-drifting target zone to score.
+drifting target zone to score. Staying in builds a streak multiplier whose
+bonus piles up in a combo bank (drift out and it drains — get back within
+2.5 s or lose it); a ghost preview shows where the zone is heading, stars
+worth +150 appear away from the zone as a temptation, and the last 30
+seconds speed up into a final stretch. A round is 90 seconds and ends with
+a title based on your time in the zone.
 
 Built for the DEV.to Presage SmartSpectra SDK Challenge (Round Two).
 
