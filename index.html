@@ -243,6 +243,13 @@ function draw(t) {
     ctx.fillText('★', W / 2, star.y + 10);
     ctx.shadowBlur = 0; ctx.strokeStyle = 'rgba(255,224,102,0.8)'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.arc(W / 2, star.y, 24, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (star.left / 6)); ctx.stroke();
+    // Show the trade-off next to the star: the +150 gain vs the combo bank
+    // the player would put at risk by leaving the zone to chase it.
+    const bankAtRisk = graceLeft > 0 ? Math.round(comboBank * (graceLeft / 2.5)) : Math.round(comboBank);
+    ctx.font = 'bold 14px system-ui'; ctx.fillStyle = '#ffe066';
+    ctx.fillText('+150', W / 2, star.y - 34);
+    ctx.font = '13px system-ui'; ctx.fillStyle = bankAtRisk >= 1 ? '#ffd75e' : 'rgba(255,255,255,0.55)';
+    ctx.fillText(`bank +${bankAtRisk} at risk`, W / 2, star.y + 44);
     ctx.restore();
   }
   const pop = popT > 0 ? 1 + 0.12 * Math.sin((popT / 0.3) * Math.PI) : 1;
